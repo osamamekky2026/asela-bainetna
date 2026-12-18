@@ -9,7 +9,7 @@ const LABELS = { osama: 'أسامة', mayada: 'ميادة' };
 const sb = createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const state = {
-  people: [], questions: [], asks: [], me: null, partner: null,
+  people: [], questions: [], asks: [], messages: [], me: null, partner: null,
   view: 'ask', cat: 'all', who: localStorage.getItem('who') || 'osama',
   session: null, celebrated: new Set(), loading: false
 };
@@ -100,6 +100,8 @@ async function doLogin() {
 }
 
 async function logout() {
+  closeChat();
+  $('#chatFab').hidden = true;
   await sb.auth.signOut();
   state.session = null; state.me = null; state.partner = null; state.asks = [];
   showSignin();
@@ -108,19 +110,21 @@ async function logout() {
 /* ---------- data ---------- */
 async function loadAll() {
   state.loading = true;
-  const [people, questions, asks] = await Promise.all([
+  const [people, questions, asks, messages] = await Promise.all([
     sb.from('people').select('*'),
     sb.from('questions').select('*').order('category_order').order('item_order'),
-    sb.from('asks').select('*').order('created_at', { ascending: false })
+    sb.from('asks').select('*').order('created_at', { ascending: false }),
+    sb.from('messages').select('*').order('created_at')
   ]);
   state.loading = false;
-  if (people.error || questions.error || asks.error) {
-    console.error(people.error || questions.error || asks.error);
+  if (people.error || questions.error || asks.error || messages.error) {
+    console.error(people.error || questions.error || asks.error || messages.error);
     return false;
   }
   state.people = people.data || [];
   state.questions = questions.data || [];
   state.asks = asks.data || [];
+  state.messages = messages.data || [];
   state.me = state.people.find(p => p.id === state.session.user.id) || null;
   state.partner = state.people.find(p => p.id !== state.session.user.id) || null;
   return true;
@@ -142,6 +146,18 @@ function startRealtime() {
         toast(`وصلك سؤال من ${nameOf(row.from_id)} 💌`);
       }
       reload();
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, p => {
+      const row = p.new;
+      const mine = state.me && row.from_id === state.me.id;
+      if (!mine && state.me && row.to_id === state.me.id) {
+        if (chatState.open) { sb.rpc('mark_chat_seen'); }
+        else { toast(`رسالة جديدة من ${nameOf(row.from_id)} 💬`); }
+      }
+      loadMessages().then(() => {
+        if (chatState.open) renderChat(true);
+        updateChatBadge();
+      });
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'asks' }, p => {
       const row = p.new, old = p.old || {};
@@ -185,6 +201,7 @@ function render() {
   const total = waitUnread + ansUnread;
   pill.hidden = !total;
   pill.textContent = waitUnread ? `${waitUnread} مستنياك` : `${ansUnread} رد جديد`;
+  updateChatBadge();
 
   $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.view === state.view));
 
@@ -394,6 +411,7 @@ async function boot() {
   $('#boot').hidden = true;
   $('#signin').hidden = true;
   $('#app').hidden = false;
+  $('#chatFab').hidden = false;
   startRealtime();
   render();
 }
@@ -409,6 +427,8 @@ async function init() {
   logoutBtn.addEventListener('click', logout);
   document.body.appendChild(logoutBtn);
 
+  initChat();
+
   const { data: { session } } = await sb.auth.getSession();
   if (session) { state.session = session; await boot(); }
   else showSignin();
@@ -418,3 +438,153 @@ async function init() {
 }
 
 init();
+
+/* ---------- chat ---------- */
+const chatState = { open: false, replyTo: null, lastCount: 0, timer: null };
+
+function timeOf(d) {
+  return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+}
+function dayLabel(d) {
+  const today = new Date(); const y = new Date(); y.setDate(today.getDate() - 1);
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  if (same(d, today)) return 'النهاردة';
+  if (same(d, y)) return 'امبارح';
+  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+async function loadMessages() {
+  const { data, error } = await sb.from('messages').select('*').order('created_at');
+  if (!error) { state.messages = data || []; }
+  return state.messages;
+}
+
+function updateChatBadge() {
+  const badge = document.getElementById('chatCount');
+  if (!badge) return;
+  if (!state.me) { badge.hidden = true; return; }
+  const n = state.messages.filter(m => m.to_id === state.me.id && !m.seen_by_to).length;
+  badge.hidden = !n;
+  badge.textContent = n > 9 ? '9+' : String(n);
+}
+
+function renderChat(scrollToEnd) {
+  const list = document.getElementById('chatList');
+  if (!list || !state.me) return;
+  const msgs = state.messages.slice().sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+  list.innerHTML = '';
+  if (!msgs.length) {
+    const e = el('div', 'chat-empty');
+    e.appendChild(el('span', 'big', '💬'));
+    e.appendChild(el('p', null, `لسه مفيش رسايل… ابدأ انت واكتب حاجة لـ ${whoLabel()}`));
+    list.appendChild(e);
+    return;
+  }
+  let lastDay = '';
+  msgs.forEach(m => {
+    const d = new Date(m.created_at);
+    if (d.toDateString() !== lastDay) {
+      lastDay = d.toDateString();
+      list.appendChild(el('div', 'day', dayLabel(d)));
+    }
+    const mine = m.from_id === state.me.id;
+    const row = el('div', 'msg' + (mine ? ' me' : ''));
+    const bubble = el('div', 'bubble');
+    if (!mine) bubble.appendChild(el('div', 'who', nameOf(m.from_id)));
+    if (m.reply_to_id) {
+      const orig = msgs.find(x => x.id === m.reply_to_id);
+      const q = el('div', 'quote');
+      q.appendChild(el('span', 'q-who', orig ? nameOf(orig.from_id) : ''));
+      q.appendChild(el('span', 'q-text', orig ? orig.body : 'رسالة قديمة'));
+      bubble.appendChild(q);
+    }
+    bubble.appendChild(el('div', 'text', m.body));
+    bubble.appendChild(el('div', 'time', timeOf(d)));
+    bubble.addEventListener('click', () => startReply(m));
+    row.appendChild(bubble);
+    list.appendChild(row);
+  });
+  if (scrollToEnd || nearBottom) list.scrollTop = list.scrollHeight;
+}
+
+function startReply(m) {
+  chatState.replyTo = m;
+  document.getElementById('rpWho').textContent = nameOf(m.from_id);
+  document.getElementById('rpText').textContent = m.body;
+  document.getElementById('replyBar').hidden = false;
+  document.getElementById('chatInput').focus();
+}
+function clearReply() {
+  chatState.replyTo = null;
+  document.getElementById('replyBar').hidden = true;
+}
+
+async function openChat() {
+  chatState.open = true;
+  document.getElementById('chat').hidden = false;
+  document.getElementById('chatFab').hidden = true;
+  document.getElementById('chatName').textContent = whoLabel();
+  clearReply();
+  await loadMessages();
+  renderChat(true);
+  sb.rpc('mark_chat_seen');
+  state.messages.forEach(m => { if (m.to_id === state.me.id) m.seen_by_to = true; });
+  updateChatBadge();
+  clearInterval(chatState.timer);
+  chatState.timer = setInterval(async () => {
+    if (!chatState.open || document.visibilityState !== 'visible') return;
+    const before = state.messages.length;
+    await loadMessages();
+    if (state.messages.length !== before) {
+      renderChat(true);
+      sb.rpc('mark_chat_seen');
+      state.messages.forEach(m => { if (m.to_id === state.me.id) m.seen_by_to = true; });
+    }
+    updateChatBadge();
+  }, 6000);
+}
+
+function closeChat() {
+  chatState.open = false;
+  clearInterval(chatState.timer);
+  const panel = document.getElementById('chat');
+  if (panel) panel.hidden = true;
+  const fab = document.getElementById('chatFab');
+  if (fab && state.me) fab.hidden = false;
+}
+
+async function sendChat() {
+  const input = document.getElementById('chatInput');
+  const body = (input.value || '').trim();
+  if (!body) return;
+  const reply_to = chatState.replyTo ? chatState.replyTo.id : null;
+  input.value = '';
+  input.style.height = 'auto';
+  clearReply();
+  const { error } = await sb.rpc('send_message', { body, reply_to });
+  if (error) { toast('الرسالة مش اتبعتت، جرب تاني'); return; }
+  await loadMessages();
+  renderChat(true);
+  updateChatBadge();
+}
+
+function initChat() {
+  const fab = document.getElementById('chatFab');
+  const close = document.getElementById('chatClose');
+  const form = document.getElementById('chatForm');
+  const input = document.getElementById('chatInput');
+  const cancel = document.getElementById('replyCancel');
+  if (!fab) return;
+  fab.addEventListener('click', openChat);
+  close.addEventListener('click', closeChat);
+  cancel.addEventListener('click', clearReply);
+  form.addEventListener('submit', e => { e.preventDefault(); sendChat(); });
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 720) { e.preventDefault(); sendChat(); }
+  });
+}

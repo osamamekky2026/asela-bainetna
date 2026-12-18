@@ -678,10 +678,10 @@ function boardSVG(st, seat, legal) {
     const movable = t.p === seat && legal.indexOf(t.i) >= 0;
     const cls = 'tok' + (movable ? ' movable' : '');
     if (movable) {
-      s += '<circle cx="' + t.x + '" cy="' + t.y + '" r="10" fill="none" stroke="' + LUDO.COLORS[t.p] + '" stroke-opacity=".45" stroke-width="2"/>';
+      s += '<circle pointer-events="none" cx="' + t.x + '" cy="' + t.y + '" r="10" fill="none" stroke="' + LUDO.COLORS[t.p] + '" stroke-opacity=".55" stroke-width="2"/>';
     }
     s += '<circle class="' + cls + '"' + (movable ? ' data-token="' + t.i + '"' : '') + ' cx="' + t.x + '" cy="' + t.y + '" r="7" fill="' + LUDO.COLORS[t.p] + '" stroke="#FFFCF5" stroke-width="2"/>';
-    s += '<text x="' + t.x + '" y="' + (t.y + 3) + '" text-anchor="middle" font-size="7" fill="#FFFCF5" font-family="sans-serif">' + (t.i + 1) + '</text>';
+    s += '<text pointer-events="none" x="' + t.x + '" y="' + (t.y + 3) + '" text-anchor="middle" font-size="7" fill="#FFFCF5" font-family="sans-serif">' + (t.i + 1) + '</text>';
   });
 
   s += '</svg>';

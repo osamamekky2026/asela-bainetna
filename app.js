@@ -1015,6 +1015,183 @@ function stopBgRealtime() {
   if (bgChannel) { sb.removeChannel(bgChannel); bgChannel = null; }
 }
 
+
+/* ---------- dominoes (دومينو) ---------- */
+let domState = null, domChannel = null, domSel = null;
+
+function myDomSeat() { return state.me && state.me.slug === 'osama' ? 0 : 1; }
+
+function domEnds(st) {
+  if (!st.chain.length) return [-1, -1];
+  return [Math.floor(st.chain[0] / 10), st.chain[st.chain.length - 1] % 10];
+}
+function domFitsTile(t, end) { return Math.floor(t / 10) === end || t % 10 === end; }
+function domCanPlay(st, seat) {
+  const hand = st.hands[seat] || [];
+  if (!st.chain.length) return hand.length > 0;
+  const e = domEnds(st);
+  return hand.some(t => domFitsTile(t, e[0]) || domFitsTile(t, e[1]));
+}
+function domSides(st, tile) {
+  const e = domEnds(st);
+  if (!st.chain.length) return [1];
+  const out = [];
+  if (domFitsTile(tile, e[0])) out.push(-1);
+  if (domFitsTile(tile, e[1])) out.push(1);
+  return out;
+}
+
+const DOM_DOTS = {
+  0: [],
+  1: [[1, 1]],
+  2: [[0, 0], [2, 2]],
+  3: [[0, 0], [1, 1], [2, 2]],
+  4: [[0, 0], [2, 0], [0, 2], [2, 2]],
+  5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]],
+  6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]]
+};
+
+function domHalfSVG(x, y, w, h, v, color) {
+  let s = '';
+  const dots = DOM_DOTS[v] || [];
+  const dx = w / 4, dy = h / 4;
+  dots.forEach(d => {
+    s += '<circle cx="' + (x + dx * (d[0] + 1)) + '" cy="' + (y + dy * (d[1] + 1)) + '" r="' + Math.min(w, h) / 9 + '" fill="' + color + '"/>';
+  });
+  return s;
+}
+
+function domTileSVG(a, b, horizontal, color) {
+  color = color || '#8C1C2B';
+  const w = horizontal ? 64 : 34, h = horizontal ? 34 : 64;
+  let s = '<svg viewBox="0 0 ' + w + ' ' + h + '" class="domtile">';
+  s += '<rect x="1" y="1" width="' + (w - 2) + '" height="' + (h - 2) + '" rx="7" fill="#FFFCF5" stroke="' + color + '" stroke-width="1.6"/>';
+  if (horizontal) {
+    s += '<line x1="' + (w / 2) + '" y1="6" x2="' + (w / 2) + '" y2="' + (h - 6) + '" stroke="' + color + '" stroke-opacity=".35"/>';
+    s += domHalfSVG(2, 2, w / 2 - 3, h - 4, a, color);
+    s += domHalfSVG(w / 2 + 1, 2, w / 2 - 3, h - 4, b, color);
+  } else {
+    s += '<line x1="6" y1="' + (h / 2) + '" x2="' + (w - 6) + '" y2="' + (h / 2) + '" stroke="' + color + '" stroke-opacity=".35"/>';
+    s += domHalfSVG(2, 2, w - 4, h / 2 - 3, a, color);
+    s += domHalfSVG(2, h / 2 + 1, w - 4, h / 2 - 3, b, color);
+  }
+  s += '</svg>';
+  return s;
+}
+
+function renderDom() {
+  if (!domState || !state.me) return;
+  const seat = myDomSeat();
+  const st = domState;
+  const myTurn = st.turn === seat && st.winner === null;
+  const e = domEnds(st);
+
+  let chainHtml = '';
+  if (!st.chain.length) chainHtml = '<span class="dom-empty">الطاولة فاضية — ابدأ بأي قطعة</span>';
+  else {
+    st.chain.forEach((v, i) => {
+      const a = Math.floor(v / 10), b = v % 10;
+      const canL = domSel !== null && i === 0 && domSides(st, domSel).indexOf(-1) >= 0;
+      const canR = domSel !== null && i === st.chain.length - 1 && domSides(st, domSel).indexOf(1) >= 0;
+      chainHtml += '<span class="dom-cell' + (canL ? ' dom-drop' : '') + '"' + (canL ? ' data-side="-1"' : '') + '>' + domTileSVG(a, b, true) + '</span>';
+      if (canR) chainHtml += '<span class="dom-cell dom-drop" data-side="1"><span class="dom-arrow">▶</span></span>';
+    });
+  }
+  const wrap = document.getElementById('domChain');
+  wrap.innerHTML = '<div class="dom-chain-inner">' + chainHtml + '</div>';
+  wrap.querySelectorAll('[data-side]').forEach(node => {
+    node.addEventListener('click', () => domPlace(parseInt(node.dataset.side, 10)));
+  });
+
+  const hand = st.hands[seat] || [];
+  const handEl = document.getElementById('domHand');
+  handEl.innerHTML = hand.map(t => {
+    const a = Math.floor(t / 10), b = t % 10;
+    const playable = myTurn && (st.chain.length ? domSides(st, t).length > 0 : true);
+    return '<button class="dom-hand' + (domSel === t ? ' sel' : '') + (playable ? ' playable' : '') + '" data-tile="' + t + '">' + domTileSVG(a, b, false) + '</button>';
+  }).join('');
+  handEl.querySelectorAll('[data-tile]').forEach(node => {
+    node.addEventListener('click', () => domTap(parseInt(node.dataset.tile, 10)));
+  });
+
+  const msg = document.getElementById('domMsg');
+  if (st.winner !== null) {
+    if (st.winner === 2) msg.textContent = 'اتقفلت — تعادل';
+    else msg.textContent = st.winner === seat ? 'كسبت الجولة! 🎉' : whoLabel() + ' كسب الجولة 🎉';
+  } else if (st.msg) msg.textContent = st.msg;
+  else msg.textContent = myTurn ? (st.chain.length ? 'اختار قطعة' : 'ابدأ بأي قطعة') : 'دور ' + whoLabel();
+
+  const canP = domCanPlay(st, seat);
+  const drawBtn = document.getElementById('domDraw');
+  const passBtn = document.getElementById('domPass');
+  const showDraw = myTurn && !canP && (st.stock || []).length > 0;
+  const showPass = myTurn && !canP && (st.stock || []).length === 0;
+  drawBtn.hidden = !showDraw;
+  passBtn.hidden = !showPass;
+  document.getElementById('domStock').textContent = 'في السحبة: ' + (st.stock || []).length;
+
+  document.getElementById('gameSub').textContent = st.winner !== null ? 'خلصت' : (myTurn ? 'دورك' : 'دور ' + whoLabel());
+}
+
+function domTap(tile) {
+  const seat = myDomSeat();
+  const st = domState;
+  if (!st || st.winner !== null || st.turn !== seat) return;
+  if (domSel === tile) { domSel = null; renderDom(); return; }
+  domSel = tile;
+  const sides = domSides(st, tile);
+  if (sides.length === 1) { doDomPlay(sides[0], tile); return; }
+  renderDom();
+}
+
+const DOM_ERR = {
+  'not your turn': 'مش دورك',
+  'not in hand': 'القطعة دي مش في إيدك',
+  'does not match': 'القطعة مش مظبوطة على الطرف ده',
+  'draw first': 'اسحب الأول',
+  'you can play': 'عندك حركة',
+  'stock empty': 'مفيش قطع في السحبة',
+  'game over': 'الجولة خلصت — ابدأ جديدة'
+};
+
+async function doDomPlay(side, tile) {
+  const res = await sb.rpc('dom_play', { side: side, tile: tile });
+  if (res.error) { toast(DOM_ERR[res.error.message] || 'الحركة مش مسموحة'); return; }
+  domState = res.data; domSel = null; renderDom();
+}
+async function doDomDraw() {
+  const res = await sb.rpc('dom_draw');
+  if (res.error) { toast(DOM_ERR[res.error.message] || 'مش عارف أسحب'); return; }
+  domState = res.data; domSel = null; renderDom();
+}
+async function doDomPass() {
+  const res = await sb.rpc('dom_pass');
+  if (res.error) { toast(DOM_ERR[res.error.message] || 'مش عارف أعدي'); return; }
+  domState = res.data; domSel = null; renderDom();
+}
+async function doDomReset() {
+  const res = await sb.rpc('dom_reset');
+  if (res.error) { toast('مش عارف أبدأ جولة جديدة'); return; }
+  domState = res.data; domSel = null; renderDom();
+  toast('جولة دومينو جديدة 🁡');
+}
+async function loadDom() {
+  const res = await sb.from('dom_games').select('*').eq('id', 1).maybeSingle();
+  if (!res.error && res.data) domState = res.data.state;
+  return domState;
+}
+function startDomRealtime() {
+  if (domChannel) return;
+  domChannel = sb.channel('dom-live')
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dom_games' }, p => {
+      if (p.new && p.new.state) { domState = p.new.state; domSel = null; renderDom(); }
+    })
+    .subscribe();
+}
+function stopDomRealtime() {
+  if (domChannel) { sb.removeChannel(domChannel); domChannel = null; }
+}
+
 /* ---------- games shell ---------- */
 let gameMode = 'ludo';
 
@@ -1023,9 +1200,12 @@ async function openGameMode(mode) {
   document.querySelectorAll('.gsw').forEach(b => b.classList.toggle('on', b.dataset.game === mode));
   document.getElementById('paneLudo').hidden = mode !== 'ludo';
   document.getElementById('paneBg').hidden = mode !== 'bg';
-  document.getElementById('gameTitle').textContent = mode === 'ludo' ? 'لودو' : 'طاولة';
-  if (mode === 'ludo') { stopBgRealtime(); await loadGame(); renderGame(); startGameRealtime(); }
-  else { stopGameRealtime(); await loadBg(); bgSel = null; renderBg(); startBgRealtime(); }
+  document.getElementById('paneDom').hidden = mode !== 'dom';
+  document.getElementById('gameTitle').textContent = mode === 'ludo' ? 'لودو' : (mode === 'bg' ? 'طاولة' : 'دومينو');
+  stopGameRealtime(); stopBgRealtime(); stopDomRealtime();
+  if (mode === 'ludo') { await loadGame(); renderGame(); startGameRealtime(); }
+  else if (mode === 'bg') { await loadBg(); bgSel = null; renderBg(); startBgRealtime(); }
+  else { await loadDom(); domSel = null; renderDom(); startDomRealtime(); }
 }
 
 async function openGameAll() {
@@ -1037,6 +1217,7 @@ function closeGameAll() {
   document.getElementById('game').hidden = true;
   stopGameRealtime();
   stopBgRealtime();
+  stopDomRealtime();
 }
 
 function initGame() {
@@ -1047,12 +1228,14 @@ function initGame() {
   document.getElementById('rollBtn').addEventListener('click', doRoll);
   document.getElementById('bgRoll').addEventListener('click', doBgRoll);
   document.getElementById('bgOff').addEventListener('click', () => { if (bgSel !== null) doBgMove(bgSel, -1); });
+  document.getElementById('domDraw').addEventListener('click', doDomDraw);
+  document.getElementById('domPass').addEventListener('click', doDomPass);
   document.querySelectorAll('.gsw').forEach(b => {
     b.addEventListener('click', () => openGameMode(b.dataset.game));
   });
   document.getElementById('gameReset').addEventListener('click', () => {
-    const q = gameMode === 'ludo' ? 'نبدأ لعبة لودو جديدة من الأول؟' : 'نبدأ طاولة جديدة من الأول؟';
+    const q = gameMode === 'ludo' ? 'نبدأ لعبة لودو جديدة من الأول؟' : (gameMode === 'bg' ? 'نبدأ طاولة جديدة من الأول؟' : 'نبدأ جولة دومينو جديدة؟');
     if (!confirm(q)) return;
-    if (gameMode === 'ludo') doReset(); else doBgReset();
+    if (gameMode === 'ludo') doReset(); else if (gameMode === 'bg') doBgReset(); else doDomReset();
   });
 }

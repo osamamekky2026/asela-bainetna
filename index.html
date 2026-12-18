@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Amiri:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238C1C2B'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23E8D6A8' font-family='serif'%3E%D9%93%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -53,6 +53,7 @@
     <button class="tab" data-view="ask"><span class="ic">✎</span><span>اسأل</span></button>
     <button class="tab" data-view="waiting"><span class="ic">✉</span><span>مستنياك</span><i class="badge" id="bWait" hidden></i></button>
     <button class="tab" data-view="answers"><span class="ic">♡</span><span>الردود</span><i class="badge" id="bAns" hidden></i></button>
+    <button class="tab" id="gameTab"><span class="ic">🎲</span><span>لودو</span></button>
   </nav>
 </div>
 
@@ -88,6 +89,26 @@
   </form>
 </section>
 
+
+<section id="game" class="game" hidden aria-label="لعبة لودو">
+  <header class="chat-top">
+    <button id="gameClose" class="chat-close" aria-label="اقفل">✕</button>
+    <div class="chat-who">
+      <span class="chat-name">لودو</span>
+      <span class="chat-sub" id="gameSub">دوره بدور</span>
+    </div>
+    <button id="gameReset" class="game-reset" aria-label="لعبة جديدة">↺</button>
+  </header>
+  <div class="game-wrap">
+    <div id="board" class="board"></div>
+    <p id="gameMsg" class="game-msg"></p>
+    <div class="game-foot">
+      <button id="rollBtn" class="roll-btn">ارمي الزهر</button>
+      <div id="diceBox" class="dice-box" hidden><span id="diceVal">6</span></div>
+    </div>
+  </div>
+</section>
+
 <div id="toast" class="toast" hidden></div>
 
 <div id="party" class="party" hidden>
@@ -99,6 +120,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

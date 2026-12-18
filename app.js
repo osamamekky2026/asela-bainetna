@@ -860,10 +860,12 @@ function bgSVG(seat, sel) {
   let s = '<svg viewBox="0 0 360 300" xmlns="http://www.w3.org/2000/svg" class="bgsvg">';
   s += '<rect x="0" y="0" width="360" height="300" rx="14" fill="#FFFCF5" stroke="#E3D3BA"/>';
 
-  s += '<text x="8" y="19" font-size="11" fill="' + BG_COLORS[0] + '" font-family="inherit">أسامة ' + st.off[0] + '/15</text>';
-  s += '<text x="352" y="19" text-anchor="end" font-size="11" fill="' + BG_COLORS[1] + '" font-family="inherit">ميادة ' + st.off[1] + '/15</text>';
+  s += '<rect x="10" y="7" width="96" height="18" rx="9" fill="#F7E3E6"/>';
+  s += '<text x="58" y="20" text-anchor="middle" font-size="11" fill="' + BG_COLORS[0] + '" font-family="inherit">خرج ' + st.off[0] + '/15</text>';
+  s += '<rect x="254" y="7" width="96" height="18" rx="9" fill="#F6ECD6"/>';
+  s += '<text x="302" y="20" text-anchor="middle" font-size="11" fill="' + BG_COLORS[1] + '" font-family="inherit">خرج ' + st.off[1] + '/15</text>';
 
-  s += '<rect x="168" y="30" width="24" height="260" fill="#F5EAD8"/>';
+  s += '<rect x="168" y="30" width="24" height="260" fill="#EFE0C8" stroke="#E3D3BA"/>';
 
   for (let i = 0; i < 24; i++) {
     const t = bgTri(i);
@@ -930,7 +932,7 @@ function renderBg() {
   const mustRoll = myTurn && (st.dice || []).length === 0;
 
   document.getElementById('bgBoard').innerHTML = bgSVG(seat, bgSel);
-  document.querySelectorAll('#bgBoard .bgtap').forEach(node => {
+  document.querySelectorAll('#bgBoard .bgzone').forEach(node => {
     node.addEventListener('click', () => bgTap(parseInt(node.dataset.pt, 10)));
   });
 

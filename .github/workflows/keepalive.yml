@@ -1,0 +1,40 @@
+name: keepalive
+
+# Keeps the Supabase free project (asela-bainetna) awake: the free plan pauses a
+# project after 7 days with no database activity. This runs weekly, queries the
+# REST API once, and commits a heartbeat so GitHub never disables the schedule
+# for repository inactivity (it does that after 60 days without a commit).
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ping Supabase
+        run: |
+          code=$(curl -s -o /tmp/out.txt -w "%{http_code}" \
+            -H "apikey: sb_publishable_ToCHGLDnl-aNqILfb9kjlw_N0trqN8N" \
+            "https://qqzxfhaqyyktopgjtaco.supabase.co/rest/v1/questions?select=id&limit=1")
+          echo "HTTP $code"
+          head -c 200 /tmp/out.txt; echo
+          if [ "$code" -ge 500 ]; then
+            echo "Supabase answered with a server error"; exit 1
+          fi
+          echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) status=$code" > .keepalive
+
+      - name: Commit heartbeat
+        run: |
+          git config user.name "keepalive-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add .keepalive
+          git commit -m "keepalive $(date -u +%F)" || echo "nothing to commit"
+          git push

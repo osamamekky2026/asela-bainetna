@@ -61,6 +61,33 @@
   <div class="sheet-card" id="sheetCard"></div>
 </div>
 
+
+<button id="chatFab" class="chat-fab" hidden aria-label="افتح الشات">
+  <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.4 9.4 0 0 1-3.2-.6L3 21l1.7-4.6A8.2 8.2 0 0 1 3.6 11.5 8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  <i class="chat-count" id="chatCount" hidden></i>
+</button>
+
+<section id="chat" class="chat" hidden aria-label="الشات">
+  <header class="chat-top">
+    <button id="chatClose" class="chat-close" aria-label="اقفل">✕</button>
+    <div class="chat-who">
+      <span class="chat-name" id="chatName">—</span>
+      <span class="chat-sub">رسايل بينا وبين بعض</span>
+    </div>
+  </header>
+  <div id="chatList" class="chat-list"></div>
+  <div id="replyBar" class="reply-bar" hidden>
+    <div class="rp-body"><span class="rp-who" id="rpWho"></span><span class="rp-text" id="rpText"></span></div>
+    <button id="replyCancel" class="rp-x" aria-label="إلغاء الرد">✕</button>
+  </div>
+  <form id="chatForm" class="chat-form" autocomplete="off">
+    <textarea id="chatInput" rows="1" placeholder="اكتب رسالة…"></textarea>
+    <button type="submit" class="send-btn" aria-label="ابعت">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12 20 4l-8 16-1.6-6.4L4 12Z" fill="currentColor"/></svg>
+    </button>
+  </form>
+</section>
+
 <div id="toast" class="toast" hidden></div>
 
 <div id="party" class="party" hidden>

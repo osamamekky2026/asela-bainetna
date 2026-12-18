@@ -368,3 +368,15 @@ input,textarea{font-family:inherit;font-size:inherit;color:inherit}
 .tok{cursor:pointer}
 .tok.movable{animation:tokGlow 1.1s ease-in-out infinite}
 @keyframes tokGlow{0%,100%{opacity:1}50%{opacity:.5}}
+
+
+/* ---------- games: switcher + backgammon ---------- */
+.game-switch{display:flex;gap:8px;justify-content:center;padding:10px 16px 2px}
+.gsw{flex:0 0 auto;padding:7px 20px;border-radius:999px;border:1px solid #E3D3BA;background:#FFFCF5;color:#7A5B45;font-family:inherit;font-size:14px;cursor:pointer}
+.gsw.on{background:#8C1C2B;border-color:#8C1C2B;color:#F7E9CF;box-shadow:0 3px 10px rgba(140,28,43,.22)}
+.bg-board{padding:0}
+.bg-board svg{display:block;width:100%;height:auto;border-radius:14px}
+.bg-dice{display:flex;gap:8px;justify-content:center;margin:6px 0 2px}
+.bgdie{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:#FFFCF5;border:1px solid #C6A15B;color:#8C1C2B;font-weight:700;font-size:16px;box-shadow:0 2px 6px rgba(140,28,43,.12)}
+.off-btn{background:#C6A15B;border-color:#C6A15B;color:#3B2A1E}
+.off-btn:disabled{opacity:.45}

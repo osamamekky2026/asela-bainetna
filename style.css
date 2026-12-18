@@ -366,5 +366,5 @@ input,textarea{font-family:inherit;font-size:inherit;color:inherit}
   box-shadow:var(--shadow);
 }
 .tok{cursor:pointer}
-.tok.movable{animation:tokPulse 1.1s ease-in-out infinite}
-@keyframes tokPulse{0%,100%{r:7}50%{r:9.2}}
+.tok.movable{animation:tokGlow 1.1s ease-in-out infinite}
+@keyframes tokGlow{0%,100%{opacity:1}50%{opacity:.5}}

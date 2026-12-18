@@ -777,13 +777,280 @@ function closeGame() {
   stopGameRealtime();
 }
 
+/* ---------- backgammon (طاولة) ---------- */
+const BG_COLORS = ['#8C1C2B', '#C6A15B'];
+let bgState = null, bgChannel = null, bgSel = null;
+
+function myBgSeat() { return state.me && state.me.slug === 'osama' ? 0 : 1; }
+
+function bgPointX(i) {
+  if (i <= 5) return { x0: i * 28, bottom: true };
+  if (i <= 11) return { x0: (11 - i) * 28, bottom: false };
+  if (i <= 17) return { x0: 192 + (i - 12) * 28, bottom: false };
+  return { x0: 192 + (i - 18) * 28, bottom: true };
+}
+
+function bgCheck(seat, from, to) {
+  const st = bgState;
+  const dice = st.dice || [];
+  if (!dice.length) return 0;
+  const bar = st.bar[seat];
+  const lo = seat === 0 ? 0 : 18, hi = seat === 0 ? 5 : 23;
+  if (bar > 0 && from !== -1) return 0;
+  if (bar === 0 && from === -1) return 0;
+  let die = 0;
+  if (from === -1) {
+    if (seat === 0) { if (to < 18 || to > 23) return 0; die = 24 - to; }
+    else { if (to < 0 || to > 5) return 0; die = to + 1; }
+  } else {
+    const c = st.board[from];
+    if (seat === 0 ? c <= 0 : c >= 0) return 0;
+    if (to === -1) {
+      if (bar > 0) return 0;
+      for (let i = 0; i < 24; i++) {
+        if (i < lo || i > hi) {
+          const b = st.board[i];
+          if (seat === 0 ? b > 0 : b < 0) return 0;
+        }
+      }
+      die = seat === 0 ? from + 1 : 24 - from;
+      if (dice.indexOf(die) >= 0) return die;
+      let far = seat === 0 ? -1 : 24;
+      for (let i = lo; i <= hi; i++) {
+        const b = st.board[i];
+        const mine = seat === 0 ? b > 0 : b < 0;
+        if (mine) { if (seat === 0) { if (i > far) far = i; } else { if (i < far) far = i; } }
+      }
+      if (from !== far) return 0;
+      const bigger = dice.filter(d => d > die).sort((a, b) => a - b);
+      return bigger.length ? bigger[0] : 0;
+    }
+    die = seat === 0 ? from - to : to - from;
+    if (die <= 0) return 0;
+  }
+  if (dice.indexOf(die) < 0) return 0;
+  if (to >= 0) {
+    const b = st.board[to];
+    if (seat === 0 && b <= -2) return 0;
+    if (seat === 1 && b >= 2) return 0;
+  }
+  return die;
+}
+
+function bgDests(seat, from) {
+  const out = { points: [], off: false };
+  if (from === null || from === undefined) return out;
+  for (let t = 0; t < 24; t++) if (bgCheck(seat, from, t) > 0) out.points.push(t);
+  if (from >= 0 && bgCheck(seat, from, -1) > 0) out.off = true;
+  return out;
+}
+
+function bgTri(i) {
+  const g = bgPointX(i);
+  const x0 = g.x0;
+  const pts = g.bottom
+    ? x0 + ',290 ' + (x0 + 28) + ',290 ' + (x0 + 14) + ',170'
+    : x0 + ',30 ' + (x0 + 28) + ',30 ' + (x0 + 14) + ',150';
+  return { pts: pts, x0: x0, bottom: g.bottom };
+}
+
+function bgSVG(seat, sel) {
+  const st = bgState;
+  const dests = bgDests(seat, sel);
+  let s = '<svg viewBox="0 0 360 300" xmlns="http://www.w3.org/2000/svg" class="bgsvg">';
+  s += '<rect x="0" y="0" width="360" height="300" rx="14" fill="#FFFCF5" stroke="#E3D3BA"/>';
+
+  s += '<text x="8" y="19" font-size="11" fill="' + BG_COLORS[0] + '" font-family="inherit">أسامة ' + st.off[0] + '/15</text>';
+  s += '<text x="352" y="19" text-anchor="end" font-size="11" fill="' + BG_COLORS[1] + '" font-family="inherit">ميادة ' + st.off[1] + '/15</text>';
+
+  s += '<rect x="168" y="30" width="24" height="260" fill="#F5EAD8"/>';
+
+  for (let i = 0; i < 24; i++) {
+    const t = bgTri(i);
+    const light = (i % 2 === 0);
+    const isDest = dests.points.indexOf(i) >= 0;
+    const isSel = sel === i;
+    const fill = light ? '#F7E7CE' : '#FCF4E7';
+    s += '<polygon points="' + t.pts + '" fill="' + fill + '" stroke="#E7D7BC" stroke-width="1"/>';
+    if (isDest) s += '<polygon points="' + t.pts + '" fill="#C6A15B" fill-opacity=".28" stroke="#C6A15B" stroke-width="2"/>';
+    if (isSel) s += '<polygon points="' + t.pts + '" fill="' + BG_COLORS[seat] + '" fill-opacity=".16" stroke="' + BG_COLORS[seat] + '" stroke-width="2"/>';
+  }
+
+  const mine = (i) => (seat === 0 ? st.board[i] > 0 : st.board[i] < 0);
+  const clickable = (i) => st.turn === seat && st.dice.length > 0 && (bgCheck(seat, i, 0) >= 0) && mine(i);
+
+  for (let i = 0; i < 24; i++) {
+    const n = st.board[i];
+    if (!n) continue;
+    const cnt = Math.abs(n);
+    const col = n > 0 ? BG_COLORS[0] : BG_COLORS[1];
+    const t = bgTri(i);
+    const cx = t.x0 + 14;
+    const maxShow = 5;
+    for (let k = 0; k < Math.min(cnt, maxShow); k++) {
+      const cy = t.bottom ? 279 - k * 17 : 41 + k * 17;
+      s += '<circle cx="' + cx + '" cy="' + cy + '" r="8.5" fill="' + col + '" stroke="#FFFCF5" stroke-width="1.5"/>';
+    }
+    if (cnt > maxShow) {
+      const cy = t.bottom ? 279 - maxShow * 17 : 41 + maxShow * 17;
+      s += '<text x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle" font-size="10" fill="' + col + '" font-family="inherit">+' + (cnt - maxShow) + '</text>';
+    }
+  }
+
+  // bar checkers
+  [1, 0].forEach(p => {
+    const n = st.bar[p];
+    for (let k = 0; k < Math.min(n, 6); k++) {
+      const cy = p === 0 ? 279 - k * 17 : 41 + k * 17;
+      s += '<circle cx="180" cy="' + cy + '" r="8.5" fill="' + BG_COLORS[p] + '" stroke="#FFFCF5" stroke-width="1.5"/>';
+    }
+    if (n > 6) s += '<text x="180" y="' + (p === 0 ? 279 - 6 * 17 + 4 : 41 + 6 * 17 + 4) + '" text-anchor="middle" font-size="10" fill="' + BG_COLORS[p] + '" font-family="inherit">+' + (n - 6) + '</text>';
+  });
+
+  // click zones
+  for (let i = 0; i < 24; i++) {
+    const t = bgTri(i);
+    const y = t.bottom ? 170 : 30;
+    const canSel = st.turn === seat && st.dice.length > 0 && mine(i);
+    s += '<rect class="bgzone' + (canSel ? ' bgtap' : '') + '" data-pt="' + i + '" x="' + t.x0 + '" y="' + y + '" width="28" height="120" fill="transparent" style="cursor:' + (canSel ? 'pointer' : 'default') + '"/>';
+  }
+  if (st.bar[seat] > 0 && st.turn === seat && st.dice.length > 0) {
+    s += '<rect class="bgzone bgtap" data-pt="-1" x="168" y="30" width="24" height="260" fill="transparent" style="cursor:pointer"/>';
+  }
+
+  s += '</svg>';
+  return s;
+}
+
+function renderBg() {
+  if (!bgState || !state.me) return;
+  const seat = myBgSeat();
+  const st = bgState;
+  const myTurn = st.turn === seat && st.winner === null;
+  const mustRoll = myTurn && (st.dice || []).length === 0;
+
+  document.getElementById('bgBoard').innerHTML = bgSVG(seat, bgSel);
+  document.querySelectorAll('#bgBoard .bgtap').forEach(node => {
+    node.addEventListener('click', () => bgTap(parseInt(node.dataset.pt, 10)));
+  });
+
+  const msg = document.getElementById('bgMsg');
+  if (st.winner !== null) msg.textContent = st.winner === seat ? 'كسبت! 🎉' : whoLabel() + ' كسب 🎉';
+  else if (st.msg) msg.textContent = st.msg;
+  else msg.textContent = myTurn ? (mustRoll ? 'ارمي الزهر' : 'اختار قطعة') : 'دور ' + whoLabel();
+
+  const roll = document.getElementById('bgRoll');
+  roll.disabled = !mustRoll;
+  roll.textContent = myTurn ? (mustRoll ? 'ارمي الزهر' : 'الدور عليك') : 'مستني دورك';
+
+  const diceBox = document.getElementById('bgDice');
+  const dice = st.dice || [];
+  diceBox.hidden = dice.length === 0;
+  diceBox.innerHTML = dice.map(d => '<span class="bgdie">' + d + '</span>').join('');
+
+  const offBtn = document.getElementById('bgOff');
+  const d = bgSel === null ? { off: false } : bgDests(seat, bgSel);
+  offBtn.hidden = !(myTurn && d.off);
+  offBtn.disabled = !(myTurn && d.off);
+
+  document.getElementById('gameSub').textContent = st.winner !== null ? 'خلصت' : (myTurn ? 'دورك' : 'دور ' + whoLabel());
+}
+
+function bgTap(pt) {
+  const seat = myBgSeat();
+  const st = bgState;
+  if (!st || st.winner !== null || st.turn !== seat || (st.dice || []).length === 0) return;
+  if (bgSel !== null && pt === bgSel) { bgSel = null; renderBg(); return; }
+  if (bgSel !== null && pt >= 0 && bgCheck(seat, bgSel, pt) > 0) { doBgMove(bgSel, pt); return; }
+  const has = pt === -1 ? st.bar[seat] > 0 : (seat === 0 ? st.board[pt] > 0 : st.board[pt] < 0);
+  if (has && (st.bar[seat] === 0 || pt === -1)) { bgSel = pt; renderBg(); return; }
+  bgSel = null;
+  renderBg();
+}
+
+const BG_ERR = {
+  'not your turn': 'مش دورك',
+  'already rolled': 'الزهر اترمي خلاص',
+  'roll first': 'ارمي الزهر الأول',
+  'illegal move': 'الحركة دي مش مسموحة',
+  'game over': 'اللعبة خلصت — ابدأ لعبة جديدة'
+};
+
+async function doBgRoll() {
+  const res = await sb.rpc('bg_roll');
+  if (res.error) { toast(BG_ERR[res.error.message] || 'مش عارف أرمي الزهر'); return; }
+  bgState = res.data; bgSel = null; renderBg();
+}
+
+async function doBgMove(from, to) {
+  const res = await sb.rpc('bg_move', { p_from: from, p_to: to });
+  if (res.error) { toast(BG_ERR[res.error.message] || 'الحركة مش مسموحة'); return; }
+  bgState = res.data; bgSel = null; renderBg();
+}
+
+async function doBgReset() {
+  const res = await sb.rpc('bg_reset');
+  if (res.error) { toast('مش عارف أبدأ لعبة جديدة'); return; }
+  bgState = res.data; bgSel = null; renderBg();
+  toast('طاولة جديدة 🎲');
+}
+
+async function loadBg() {
+  const res = await sb.from('bg_games').select('*').eq('id', 1).maybeSingle();
+  if (!res.error && res.data) bgState = res.data.state;
+  return bgState;
+}
+
+function startBgRealtime() {
+  if (bgChannel) return;
+  bgChannel = sb.channel('bg-live')
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'bg_games' }, p => {
+      if (p.new && p.new.state) { bgState = p.new.state; bgSel = null; renderBg(); }
+    })
+    .subscribe();
+}
+function stopBgRealtime() {
+  if (bgChannel) { sb.removeChannel(bgChannel); bgChannel = null; }
+}
+
+/* ---------- games shell ---------- */
+let gameMode = 'ludo';
+
+async function openGameMode(mode) {
+  gameMode = mode;
+  document.querySelectorAll('.gsw').forEach(b => b.classList.toggle('on', b.dataset.game === mode));
+  document.getElementById('paneLudo').hidden = mode !== 'ludo';
+  document.getElementById('paneBg').hidden = mode !== 'bg';
+  document.getElementById('gameTitle').textContent = mode === 'ludo' ? 'لودو' : 'طاولة';
+  if (mode === 'ludo') { stopBgRealtime(); await loadGame(); renderGame(); startGameRealtime(); }
+  else { stopGameRealtime(); await loadBg(); bgSel = null; renderBg(); startBgRealtime(); }
+}
+
+async function openGameAll() {
+  document.getElementById('game').hidden = false;
+  await openGameMode(gameMode);
+}
+
+function closeGameAll() {
+  document.getElementById('game').hidden = true;
+  stopGameRealtime();
+  stopBgRealtime();
+}
+
 function initGame() {
   const tab = document.getElementById('gameTab');
   if (!tab) return;
-  tab.addEventListener('click', openGame);
-  document.getElementById('gameClose').addEventListener('click', closeGame);
+  tab.addEventListener('click', openGameAll);
+  document.getElementById('gameClose').addEventListener('click', closeGameAll);
   document.getElementById('rollBtn').addEventListener('click', doRoll);
+  document.getElementById('bgRoll').addEventListener('click', doBgRoll);
+  document.getElementById('bgOff').addEventListener('click', () => { if (bgSel !== null) doBgMove(bgSel, -1); });
+  document.querySelectorAll('.gsw').forEach(b => {
+    b.addEventListener('click', () => openGameMode(b.dataset.game));
+  });
   document.getElementById('gameReset').addEventListener('click', () => {
-    if (confirm('نبدأ لعبة جديدة من الأول؟')) doReset();
+    const q = gameMode === 'ludo' ? 'نبدأ لعبة لودو جديدة من الأول؟' : 'نبدأ طاولة جديدة من الأول؟';
+    if (!confirm(q)) return;
+    if (gameMode === 'ludo') doReset(); else doBgReset();
   });
 }

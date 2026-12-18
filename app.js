@@ -872,9 +872,9 @@ function bgSVG(seat, sel) {
     const light = (i % 2 === 0);
     const isDest = dests.points.indexOf(i) >= 0;
     const isSel = sel === i;
-    const fill = light ? '#F7E7CE' : '#FCF4E7';
-    s += '<polygon points="' + t.pts + '" fill="' + fill + '" stroke="#E7D7BC" stroke-width="1"/>';
-    if (isDest) s += '<polygon points="' + t.pts + '" fill="#C6A15B" fill-opacity=".28" stroke="#C6A15B" stroke-width="2"/>';
+    const fill = light ? '#F0D9B4' : '#FBF1DF';
+    s += '<polygon points="' + t.pts + '" fill="' + fill + '" stroke="#DCC5A2" stroke-width="1"/>';
+    if (isDest) s += '<polygon points="' + t.pts + '" fill="#C6A15B" fill-opacity=".4" stroke="#B08A3E" stroke-width="2.5"/>';
     if (isSel) s += '<polygon points="' + t.pts + '" fill="' + BG_COLORS[seat] + '" fill-opacity=".16" stroke="' + BG_COLORS[seat] + '" stroke-width="2"/>';
   }
 

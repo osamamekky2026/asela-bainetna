@@ -420,7 +420,11 @@ async function init() {
   $$('.pick').forEach(b => b.addEventListener('click', () => setWho(b.dataset.who)));
   $('#login').addEventListener('click', doLogin);
   $('#pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-  $$('.tab').forEach(t => t.addEventListener('click', () => { state.view = t.dataset.view; render(); }));
+  $$('.tab').forEach(t => t.addEventListener('click', () => {
+    if (!t.dataset.view) return;
+    state.view = t.dataset.view;
+    render();
+  }));
 
   const logoutBtn = el('button', 'tab', 'خروج');
   logoutBtn.style.cssText = 'position:fixed;top:6px;inset-inline-start:8px;font-size:11px;color:#8B7566;opacity:.55;z-index:40;padding:4px 8px;flex:0';
@@ -428,6 +432,7 @@ async function init() {
   document.body.appendChild(logoutBtn);
 
   initChat();
+  initGame();
 
   const { data: { session } } = await sb.auth.getSession();
   if (session) { state.session = session; await boot(); }
@@ -586,5 +591,199 @@ function initChat() {
   });
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 720) { e.preventDefault(); sendChat(); }
+  });
+}
+
+/* ---------- ludo ---------- */
+const LUDO = {
+  TRACK: [[6,13],[6,12],[6,11],[6,10],[6,9],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8],
+          [0,7],[0,6],[1,6],[2,6],[3,6],[4,6],[5,6],[6,5],[6,4],[6,3],[6,2],[6,1],[6,0],
+          [7,0],[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[9,6],[10,6],[11,6],[12,6],[13,6],[14,6],
+          [14,7],[14,8],[13,8],[12,8],[11,8],[10,8],[9,8],[8,9],[8,10],[8,11],[8,12],[8,13],[8,14],
+          [7,14],[6,14]],
+  START: [0, 26],
+  HOME: [[[7,13],[7,12],[7,11],[7,10],[7,9]], [[7,1],[7,2],[7,3],[7,4],[7,5]]],
+  SAFE: [0, 8, 13, 21, 26, 34, 39, 47],
+  BASE: [[[1.6,10.6],[3.4,10.6],[1.6,12.4],[3.4,12.4]], [[10.6,1.6],[12.6,1.6],[10.6,3.6],[12.6,3.6]]],
+  COLORS: ['#8C1C2B', '#C6A15B'],
+  LIGHT: ['#F7E3E6', '#F6ECD6']
+};
+
+let gameState = null;
+let gameChannel = null;
+
+function myLudoSeat() { return state.me && state.me.slug === 'osama' ? 0 : 1; }
+
+function cellFor(seat, pos) {
+  if (pos < 0) return null;
+  if (pos <= 50) return LUDO.TRACK[(LUDO.START[seat] + pos) % 52];
+  if (pos <= 55) return LUDO.HOME[seat][pos - 51];
+  return [7, 7];
+}
+
+function legalTokens(st, seat, dice) {
+  const out = [];
+  st.tokens[seat].forEach((pos, i) => {
+    if (pos === -1) { if (dice === 6) out.push(i); }
+    else if (pos + dice <= 56) out.push(i);
+  });
+  return out;
+}
+
+function boardSVG(st, seat, legal) {
+  const S = 20;
+  let s = '<svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">';
+  s += '<rect x="0" y="0" width="300" height="300" rx="14" fill="#FFFCF5"/>';
+  s += '<rect x="6" y="186" width="108" height="108" rx="12" fill="' + LUDO.LIGHT[0] + '" stroke="' + LUDO.COLORS[0] + '" stroke-opacity=".25"/>';
+  s += '<rect x="186" y="6" width="108" height="108" rx="12" fill="' + LUDO.LIGHT[1] + '" stroke="' + LUDO.COLORS[1] + '" stroke-opacity=".45"/>';
+
+  LUDO.TRACK.forEach((cell, i) => {
+    const x = cell[0] * S, y = cell[1] * S;
+    const safe = LUDO.SAFE.indexOf(i) >= 0;
+    s += '<rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="18" height="18" rx="4" fill="' + (safe ? '#F3E7D2' : '#FFFCF5') + '" stroke="#E3D3BA" stroke-width="1"/>';
+    if (safe) s += '<circle cx="' + (x + 10) + '" cy="' + (y + 10) + '" r="3" fill="#C6A15B" opacity=".55"/>';
+  });
+
+  [0, 1].forEach(p => {
+    LUDO.HOME[p].forEach((cell, k) => {
+      const x = cell[0] * S, y = cell[1] * S;
+      s += '<rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="18" height="18" rx="4" fill="' + LUDO.COLORS[p] + '" fill-opacity="' + (0.16 + k * 0.1) + '" stroke="' + LUDO.COLORS[p] + '" stroke-opacity=".3"/>';
+    });
+  });
+
+  s += '<rect x="120" y="120" width="60" height="60" rx="10" fill="#F3E7D2" stroke="#C6A15B" stroke-opacity=".6"/>';
+  s += '<path d="M150 132 l14 26 h-28 Z" fill="' + LUDO.COLORS[0] + '" opacity=".85"/>';
+  s += '<path d="M150 168 l-14 -26 h28 Z" fill="' + LUDO.COLORS[1] + '" opacity=".85"/>';
+
+  const used = {};
+  const points = [];
+  [0, 1].forEach(p => {
+    st.tokens[p].forEach((pos, i) => {
+      let x, y;
+      if (pos === -1) {
+        const b = LUDO.BASE[p][i];
+        x = b[0] * S; y = b[1] * S;
+      } else {
+        const c = cellFor(p, pos);
+        x = (c[0] + 0.5) * S; y = (c[1] + 0.5) * S;
+      }
+      const key = x + ',' + y;
+      used[key] = (used[key] || 0) + 1;
+      const shift = (used[key] - 1) * 4.5;
+      points.push({ p: p, i: i, x: x + shift, y: y - shift });
+    });
+  });
+
+  points.forEach(t => {
+    const movable = t.p === seat && legal.indexOf(t.i) >= 0;
+    const cls = 'tok' + (movable ? ' movable' : '');
+    if (movable) {
+      s += '<circle cx="' + t.x + '" cy="' + t.y + '" r="10" fill="none" stroke="' + LUDO.COLORS[t.p] + '" stroke-opacity=".45" stroke-width="2"/>';
+    }
+    s += '<circle class="' + cls + '"' + (movable ? ' data-token="' + t.i + '"' : '') + ' cx="' + t.x + '" cy="' + t.y + '" r="7" fill="' + LUDO.COLORS[t.p] + '" stroke="#FFFCF5" stroke-width="2"/>';
+    s += '<text x="' + t.x + '" y="' + (t.y + 3) + '" text-anchor="middle" font-size="7" fill="#FFFCF5" font-family="sans-serif">' + (t.i + 1) + '</text>';
+  });
+
+  s += '</svg>';
+  return s;
+}
+
+async function loadGame() {
+  const res = await sb.from('ludo_games').select('*').eq('id', 1).maybeSingle();
+  if (!res.error && res.data) gameState = res.data.state;
+  return gameState;
+}
+
+function renderGame() {
+  if (!gameState || !state.me) return;
+  const seat = myLudoSeat();
+  const st = gameState;
+  const myTurn = st.turn === seat && st.winner === null;
+  const legal = (myTurn && st.dice) ? legalTokens(st, seat, st.dice) : [];
+
+  document.getElementById('board').innerHTML = boardSVG(st, seat, legal);
+  document.querySelectorAll('.tok[data-token]').forEach(node => {
+    node.addEventListener('click', () => doMove(parseInt(node.dataset.token, 10)));
+  });
+
+  const msg = document.getElementById('gameMsg');
+  if (st.winner !== null) {
+    msg.textContent = st.winner === seat ? 'كسبت! 🎉' : whoLabel() + ' كسب 🎉';
+  } else if (st.msg) {
+    msg.textContent = st.msg;
+  } else {
+    msg.textContent = myTurn ? 'دورك' : 'دور ' + whoLabel();
+  }
+
+  const rollBtn = document.getElementById('rollBtn');
+  rollBtn.disabled = !myTurn || !!st.dice;
+  rollBtn.textContent = myTurn ? (st.dice ? 'اختار قطعة' : 'ارمي الزهر') : 'مستني دورك';
+
+  const box = document.getElementById('diceBox');
+  box.hidden = !st.dice;
+  if (st.dice) document.getElementById('diceVal').textContent = st.dice;
+
+  document.getElementById('gameSub').textContent = st.winner !== null ? 'خلصت' : (myTurn ? 'دورك' : 'دور ' + whoLabel());
+}
+
+const LUDO_ERR = {
+  'not your turn': 'مش دورك',
+  'already rolled': 'الزهر اترمي خلاص — اختار قطعة',
+  'roll first': 'ارمي الزهر الأول',
+  'need a six': 'محتاج ٦ عشان تخرج القطعة',
+  'needs exact roll': 'محتاج رقم مظبوط عشان توصل البيت',
+  'game over': 'اللعبة خلصت — ابدأ لعبة جديدة'
+};
+
+async function doRoll() {
+  const res = await sb.rpc('ludo_roll');
+  if (res.error) { toast(LUDO_ERR[res.error.message] || 'مش عارف أرمي الزهر'); return; }
+  gameState = res.data; renderGame();
+}
+
+async function doMove(i) {
+  const res = await sb.rpc('ludo_move', { tidx: i });
+  if (res.error) { toast(LUDO_ERR[res.error.message] || 'الحركة مش مسموحة'); return; }
+  gameState = res.data; renderGame();
+}
+
+async function doReset() {
+  const res = await sb.rpc('ludo_reset');
+  if (res.error) { toast('مش عارف أبدأ لعبة جديدة'); return; }
+  gameState = res.data; renderGame();
+  toast('لعبة جديدة 🎲');
+}
+
+function startGameRealtime() {
+  if (gameChannel) return;
+  gameChannel = sb.channel('ludo-live')
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ludo_games' }, p => {
+      if (p.new && p.new.state) { gameState = p.new.state; renderGame(); }
+    })
+    .subscribe();
+}
+function stopGameRealtime() {
+  if (gameChannel) { sb.removeChannel(gameChannel); gameChannel = null; }
+}
+
+async function openGame() {
+  document.getElementById('game').hidden = false;
+  await loadGame();
+  renderGame();
+  startGameRealtime();
+}
+function closeGame() {
+  document.getElementById('game').hidden = true;
+  stopGameRealtime();
+}
+
+function initGame() {
+  const tab = document.getElementById('gameTab');
+  if (!tab) return;
+  tab.addEventListener('click', openGame);
+  document.getElementById('gameClose').addEventListener('click', closeGame);
+  document.getElementById('rollBtn').addEventListener('click', doRoll);
+  document.getElementById('gameReset').addEventListener('click', () => {
+    if (confirm('نبدأ لعبة جديدة من الأول؟')) doReset();
   });
 }
